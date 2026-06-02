@@ -470,6 +470,7 @@ class TextHelper:
             "log ",
             "stats-",
             "start ota",
+            "discover.neighbors",
         ]
 
         return any(message.startswith(prefix) for prefix in command_prefixes)
