@@ -16,6 +16,8 @@ SILENT_MODE="${PYMC_SILENT:-${SILENT:-}}"
 # R2 Wheels Configuration improves install speed on ARM devices
 R2_BASE_URL="https://wheel.pymc.dev/pymc_build_deps"
 R2_ENABLED=1  # Set to 0 to disable R2 wheels and always build from source
+PYMC_REPEATER_REPO="${PYMC_REPEATER_REPO:-https://github.com/mukw-labs/pyMC_Repeater.git}"
+PYMC_REPEATER_RAW_BASE="${PYMC_REPEATER_RAW_BASE:-https://raw.githubusercontent.com/mukw-labs/pyMC_Repeater}"
 
 # ---------------------------------------------------------------------------
 # Virtual-environment helpers
@@ -506,9 +508,9 @@ fi
 if "$VENV_PIP" install \
     --upgrade \
     --no-cache-dir \
-    "pymc_repeater[hardware] @ git+https://github.com/rightup/pyMC_Repeater.git@${CHANNEL}"; then
+    "pymc_repeater[hardware] @ git+${PYMC_REPEATER_REPO}@${CHANNEL}"; then
     # Keep web/OTA updates aligned with manage.sh install/upgrade defaults.
-    RADIO_BASE_URL="https://raw.githubusercontent.com/rightup/pyMC_Repeater/${CHANNEL}"
+    RADIO_BASE_URL="${PYMC_REPEATER_RAW_BASE}/${CHANNEL}"
     RADIO_STORAGE_DIR="/var/lib/pymc_repeater"
     mkdir -p "$RADIO_STORAGE_DIR"
     wget -qO "$RADIO_STORAGE_DIR/radio-settings.json" "${RADIO_BASE_URL}/radio-settings.json" 2>/dev/null || true
@@ -919,9 +921,9 @@ python3 -m pip uninstall -y pymc_core 2>/dev/null || true
         if "$VENV_PIP" install \
             --upgrade \
             --no-cache-dir \
-            "pymc_repeater[hardware] @ git+https://github.com/rightup/pyMC_Repeater.git@${CHANNEL}"; then
+            "pymc_repeater[hardware] @ git+${PYMC_REPEATER_REPO}@${CHANNEL}"; then
             # Keep web/OTA updates aligned with manage.sh install/upgrade defaults.
-            RADIO_BASE_URL="https://raw.githubusercontent.com/rightup/pyMC_Repeater/${CHANNEL}"
+            RADIO_BASE_URL="${PYMC_REPEATER_RAW_BASE}/${CHANNEL}"
             RADIO_STORAGE_DIR="/var/lib/pymc_repeater"
             mkdir -p "$RADIO_STORAGE_DIR"
             wget -qO "$RADIO_STORAGE_DIR/radio-settings.json" "${RADIO_BASE_URL}/radio-settings.json" 2>/dev/null || true

@@ -8,8 +8,10 @@ allowing other nodes to discover repeaters on the mesh network.
 import asyncio
 import logging
 import secrets
+import time
 
 from pymc_core.node.handlers.control import ControlHandler
+from pymc_core.protocol.constants import ROUTE_TYPE_DIRECT
 
 logger = logging.getLogger("DiscoveryHelper")
 
@@ -34,6 +36,8 @@ class DiscoveryHelper:
         log_fn=None,
         debug_log_fn=None,
         response_jitter_ms: int = DEFAULT_DISCOVERY_RESPONSE_JITTER_MS,
+        storage=None,
+        discovery_window_seconds: float = 60.0,
     ):
         """
         Initialize the discovery helper.
@@ -48,11 +52,17 @@ class DiscoveryHelper:
             response_jitter_ms: Upper bound (ms) for the randomized delay added before
                 transmitting a discovery response, to avoid multiple repeaters colliding
                 when answering the same broadcast. Set to 0 to disable (e.g. in tests).
+            storage: Optional StorageCollector-like object used to record neighbors discovered
+                from discovery responses through the same advert storage path.
+            discovery_window_seconds: Time to keep response callbacks registered after sending
+                an outbound neighbor discovery request.
         """
         self.local_identity = local_identity
         self.packet_injector = packet_injector  # Function to inject packets into router
         self.node_type = node_type
         self.response_jitter_ms = max(0, int(response_jitter_ms))
+        self.storage = storage
+        self.discovery_window_seconds = max(0.0, float(discovery_window_seconds))
 
         # Create ControlHandler internally as a parsing utility
         self.control_handler = ControlHandler(
@@ -113,6 +123,123 @@ class DiscoveryHelper:
 
         except Exception as e:
             logger.error(f"Error handling request: {e}")
+
+    async def send_neighbor_discovery(self) -> bool:
+        """Send a zero-hop repeater discovery request and record matching responses."""
+        if not self.packet_injector:
+            logger.warning("No packet injector available - discovery request not sent")
+            return False
+
+        tag = secrets.randbits(32)
+        try:
+            from pymc_core.protocol.packet_builder import PacketBuilder
+
+            filter_mask = 1 << self.node_type
+
+            request_packet = PacketBuilder.create_discovery_request(
+                tag=tag,
+                filter_mask=filter_mask,
+                since=0,
+                prefix_only=False,
+            )
+
+            self.control_handler.set_response_callback(
+                tag,
+                lambda response_data: self._on_discovery_response(tag, response_data),
+            )
+
+            success = await self.packet_injector(request_packet, wait_for_ack=False)
+            if not success:
+                self.control_handler.clear_response_callback(tag)
+                logger.warning(f"Failed to send discovery request for tag 0x{tag:08X}")
+                return False
+
+            logger.info(f"Discovery request sent for tag 0x{tag:08X}")
+            task = asyncio.create_task(self._clear_response_callback_after(tag))
+            self._track_task(task)
+            return True
+        except Exception as e:
+            self.control_handler.clear_response_callback(tag)
+            logger.error(f"Error sending discovery request: {e}", exc_info=True)
+            return False
+
+    async def _clear_response_callback_after(self, tag: int) -> None:
+        if self.discovery_window_seconds > 0:
+            await asyncio.sleep(self.discovery_window_seconds)
+        self.control_handler.clear_response_callback(tag)
+        logger.debug(f"Cleared discovery response callback for tag 0x{tag:08X}")
+
+    def _on_discovery_response(self, tag: int, response_data: dict) -> None:
+        """Schedule storage of a valid repeater discovery response."""
+        task = asyncio.create_task(self._record_discovered_neighbor(tag, response_data))
+        self._track_task(task)
+
+    async def _record_discovered_neighbor(self, tag: int, response_data: dict) -> None:
+        try:
+            if not response_data or not response_data.get("valid"):
+                return
+
+            node_type = response_data.get("node_type")
+            if node_type != self.node_type:
+                logger.debug(
+                    "Ignoring discovery response for non-matching node type %s (tag 0x%08X)",
+                    node_type,
+                    tag,
+                )
+                return
+
+            pub_key_bytes = response_data.get("pub_key_bytes") or b""
+            if len(pub_key_bytes) < 32:
+                logger.debug(
+                    "Ignoring discovery response with short pubkey (%s bytes) for tag 0x%08X",
+                    len(pub_key_bytes),
+                    tag,
+                )
+                return
+
+            pubkey = bytes(pub_key_bytes[:32]).hex()
+            local_pubkey = (
+                bytes(self.local_identity.get_public_key()[:32]).hex()
+                if self.local_identity
+                else None
+            )
+            if pubkey == local_pubkey:
+                logger.debug("Ignoring own discovery response")
+                return
+
+            if not self.storage or not hasattr(self.storage, "record_advert"):
+                logger.debug("No advert storage available for discovered neighbor")
+                return
+
+            neighbors = {}
+            existing = {}
+            if hasattr(self.storage, "get_neighbors"):
+                try:
+                    neighbors = await asyncio.to_thread(self.storage.get_neighbors)
+                    existing = neighbors.get(pubkey, {}) if neighbors else {}
+                except Exception as e:
+                    logger.debug(f"Failed to load existing neighbor metadata: {e}")
+
+            now = response_data.get("timestamp") or time.time()
+            advert_record = {
+                "timestamp": now,
+                "pubkey": pubkey,
+                "node_name": existing.get("node_name"),
+                "is_repeater": True,
+                "route_type": ROUTE_TYPE_DIRECT,
+                "contact_type": existing.get("contact_type") or "REPEATER",
+                "latitude": existing.get("latitude"),
+                "longitude": existing.get("longitude"),
+                "rssi": response_data.get("rssi"),
+                "snr": response_data.get("response_snr"),
+                "is_new_neighbor": pubkey not in neighbors,
+                "zero_hop": True,
+            }
+
+            await asyncio.to_thread(self.storage.record_advert, advert_record)
+            logger.info(f"Discovered zero-hop repeater neighbor: {pubkey[:16]}...")
+        except Exception as e:
+            logger.error(f"Error recording discovered neighbor: {e}", exc_info=True)
 
     def _send_discovery_response(
         self,

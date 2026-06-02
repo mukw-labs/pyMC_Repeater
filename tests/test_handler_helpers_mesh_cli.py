@@ -86,6 +86,39 @@ def test_cmd_advert_branches_and_success_schedule():
     run_ts.assert_called_once()
 
 
+def test_cmd_discover_neighbors_branches_and_success_schedule():
+    cli = MeshCLI(
+        "/tmp/cfg.yaml",
+        _base_config(),
+        _cfg_mgr(),
+        discover_neighbors_callback=MagicMock(),
+    )
+
+    assert (
+        cli._cmd_discover_neighbors("discover.neighbors now")
+        == "Err - discover.neighbors has no options"
+    )
+
+    cli_no_cb = MeshCLI("/tmp/cfg.yaml", _base_config(), _cfg_mgr())
+    assert cli_no_cb._cmd_discover_neighbors("discover.neighbors").startswith(
+        "Error: Discovery not configured"
+    )
+
+    cli._event_loop = None
+    assert cli._cmd_discover_neighbors("discover.neighbors") == "Error: Event loop not available"
+
+    fake_loop = SimpleNamespace(is_running=lambda: True)
+    cli._event_loop = fake_loop
+
+    with patch(
+        "asyncio.run_coroutine_threadsafe", side_effect=lambda coro, _loop: coro.close()
+    ) as run_ts:
+        out = cli._cmd_discover_neighbors("discover.neighbors")
+
+    assert out == "OK - Discover sent"
+    run_ts.assert_called_once()
+
+
 def test_cmd_password_save_success_failure_and_exception():
     cfg = _base_config()
     ok_mgr = _cfg_mgr(save_ok=True)

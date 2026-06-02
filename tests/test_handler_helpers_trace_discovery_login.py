@@ -431,3 +431,117 @@ def test_login_acl_access_and_client_listing():
 
     all_clients = helper.list_authenticated_clients()
     assert {c["id"] for c in all_clients} == {"a1", "b1", "b2"}
+
+
+@pytest.mark.asyncio
+async def test_discovery_send_neighbor_discovery_builds_request_and_cleans_callback():
+    injector = AsyncMock(return_value=True)
+    helper = DiscoveryHelper(
+        local_identity=FakeIdentity(0x42),
+        packet_injector=injector,
+        response_jitter_ms=0,
+        discovery_window_seconds=0,
+    )
+
+    with patch("repeater.handler_helpers.discovery.secrets.randbits", return_value=0x12345678):
+        assert await helper.send_neighbor_discovery() is True
+
+    injector.assert_awaited_once()
+    packet = injector.await_args.args[0]
+    assert packet.path_len == 0
+    assert bytes(packet.payload) == bytes.fromhex("800478563412")
+
+    await asyncio.sleep(0)
+    assert 0x12345678 not in helper.control_handler._response_callbacks
+
+
+@pytest.mark.asyncio
+async def test_discovery_send_neighbor_discovery_send_failure_clears_callback():
+    injector = AsyncMock(return_value=False)
+    helper = DiscoveryHelper(
+        local_identity=FakeIdentity(0x42),
+        packet_injector=injector,
+        response_jitter_ms=0,
+    )
+
+    with patch("repeater.handler_helpers.discovery.secrets.randbits", return_value=0x12345678):
+        assert await helper.send_neighbor_discovery() is False
+
+    assert 0x12345678 not in helper.control_handler._response_callbacks
+
+
+@pytest.mark.asyncio
+async def test_discovery_response_records_zero_hop_repeater_via_advert_storage():
+    remote_key = bytes([0x99]) + bytes(range(1, 32))
+    storage = SimpleNamespace(
+        get_neighbors=MagicMock(
+            return_value={
+                remote_key.hex(): {
+                    "node_name": "known-rpt",
+                    "contact_type": "REPEATER",
+                    "latitude": 1.25,
+                    "longitude": 2.5,
+                }
+            }
+        ),
+        record_advert=MagicMock(),
+    )
+    helper = DiscoveryHelper(
+        local_identity=FakeIdentity(0x42),
+        packet_injector=AsyncMock(),
+        response_jitter_ms=0,
+        storage=storage,
+    )
+
+    await helper._record_discovered_neighbor(
+        0xAABBCCDD,
+        {
+            "valid": True,
+            "node_type": 2,
+            "pub_key_bytes": remote_key,
+            "rssi": -72,
+            "response_snr": 4.5,
+            "timestamp": 1234.0,
+        },
+    )
+
+    storage.record_advert.assert_called_once()
+    record = storage.record_advert.call_args.args[0]
+    assert record["timestamp"] == 1234.0
+    assert record["pubkey"] == remote_key.hex()
+    assert record["node_name"] == "known-rpt"
+    assert record["is_repeater"] is True
+    assert record["contact_type"] == "REPEATER"
+    assert record["latitude"] == 1.25
+    assert record["longitude"] == 2.5
+    assert record["rssi"] == -72
+    assert record["snr"] == 4.5
+    assert record["is_new_neighbor"] is False
+    assert record["zero_hop"] is True
+
+
+@pytest.mark.asyncio
+async def test_discovery_response_ignores_self_non_repeater_and_short_pubkey():
+    local = FakeIdentity(0x42)
+    storage = SimpleNamespace(get_neighbors=MagicMock(return_value={}), record_advert=MagicMock())
+    helper = DiscoveryHelper(
+        local_identity=local,
+        packet_injector=AsyncMock(),
+        response_jitter_ms=0,
+        storage=storage,
+    )
+
+    await helper._record_discovered_neighbor(
+        1,
+        {"valid": True, "node_type": 1, "pub_key_bytes": b"\x01" * 32},
+    )
+    await helper._record_discovered_neighbor(
+        2,
+        {"valid": True, "node_type": 2, "pub_key_bytes": b"\x01" * 8},
+    )
+    await helper._record_discovered_neighbor(
+        3,
+        {"valid": True, "node_type": 2, "pub_key_bytes": local.get_public_key()},
+    )
+
+    storage.record_advert.assert_not_called()

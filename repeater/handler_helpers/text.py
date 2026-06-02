@@ -34,6 +34,7 @@ class TextHelper:
         config_manager=None,
         sqlite_handler=None,
         send_advert_callback=None,
+        discover_neighbors_callback=None,
     ):
 
         self.identity_manager = identity_manager
@@ -42,6 +43,7 @@ class TextHelper:
         self.acl_dict = acl_dict or {}  # Per-identity ACLs keyed by hash_byte
         self.sqlite_handler = sqlite_handler  # For room server database operations
         self.send_advert_callback = send_advert_callback  # Callback to send repeater advert
+        self.discover_neighbors_callback = discover_neighbors_callback
 
         # Dictionary of handlers keyed by dest_hash
         self.handlers = {}
@@ -127,6 +129,7 @@ class TextHelper:
                     identity_type="repeater",
                     enable_regions=True,
                     send_advert_callback=self.send_advert_callback,
+                    discover_neighbors_callback=self.discover_neighbors_callback,
                     identity=identity,
                     storage_handler=self.sqlite_handler,
                 )

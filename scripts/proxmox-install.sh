@@ -3,15 +3,15 @@
 # Creates an LXC container with USB passthrough and installs pyMC Repeater
 #
 # Usage (run on the Proxmox host):
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/rightup/pyMC_Repeater/main/scripts/proxmox-install.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/mukw-labs/pyMC_Repeater/main/scripts/proxmox-install.sh)"
 #
 # License: MIT
-# Source: https://github.com/rightup/pyMC_Repeater
+# Source: https://github.com/mukw-labs/pyMC_Repeater
 
 set -euo pipefail
 
 # ── Defaults ───────────────────────────────────────────────────────────────
-REPO="https://github.com/rightup/pyMC_Repeater.git"
+REPO="${PYMC_REPEATER_REPO:-https://github.com/mukw-labs/pyMC_Repeater.git}"
 BRANCH="dev"
 CT_TEMPLATE="debian-12-standard"
 CT_RAM=1024
@@ -197,7 +197,7 @@ OS=\$(. /etc/os-release && echo \"\$NAME\")
 VER=\$(. /etc/os-release && echo \"\$VERSION_ID\")
 echo \"\"
 echo \"    pyMC Repeater LXC Container\"
-echo \"    🌐  GitHub: https://github.com/rightup/pyMC_Repeater\"
+echo \"    🌐  GitHub: https://github.com/mukw-labs/pyMC_Repeater\"
 echo \"\"
 echo \"    🖥️   OS: \$OS - Version: \$VER\"
 echo \"    🏠  Hostname: \$HOSTNAME\"

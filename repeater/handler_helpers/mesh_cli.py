@@ -15,6 +15,7 @@ class MeshCLI:
         identity_type: str = "repeater",
         enable_regions: bool = True,
         send_advert_callback: Optional[Callable] = None,
+        discover_neighbors_callback: Optional[Callable] = None,
         identity=None,
         storage_handler=None,
     ):
@@ -25,6 +26,7 @@ class MeshCLI:
         self.identity_type = identity_type
         self.enable_regions = enable_regions
         self.send_advert_callback = send_advert_callback
+        self.discover_neighbors_callback = discover_neighbors_callback
         self.identity = identity
         self.storage_handler = storage_handler
 
@@ -116,6 +118,8 @@ class MeshCLI:
             return self._cmd_neighbors()
         elif command.startswith("neighbor.remove "):
             return self._cmd_neighbor_remove(command)
+        elif command == "discover.neighbors" or command.startswith("discover.neighbors "):
+            return self._cmd_discover_neighbors(command)
 
         # Temporary radio params
         elif command.startswith("tempradio "):
@@ -186,6 +190,7 @@ class MeshCLI:
             "",
             "Other:",
             "  neighbors           List neighbors",
+            "  discover.neighbors  Discover zero-hop repeater neighbors",
             "  neighbor.remove <key>  Remove neighbor by pubkey",
             "  tempradio <freq> <bw> <sf> <cr> <timeout_mins>",
             "  setperm <pubkey> <perm>  Set ACL permissions",
@@ -234,6 +239,7 @@ class MeshCLI:
                 "  freq: 300-2500 MHz, bw: 7-500 kHz, sf: 5-12, cr: 5-8"
             ),
             "neighbors": "List known neighbor nodes from the routing table.",
+            "discover.neighbors": "Send a zero-hop repeater discovery request.",
             "setperm": "setperm <pubkey_hex> <permission_int> \u2014 Set ACL permissions for a node.",
             "log": "log start|stop|erase \u2014 Control logging.",
         }
@@ -655,6 +661,36 @@ class MeshCLI:
             return "Err - ??"
 
     # ==================== Neighbor Commands ====================
+
+    def _cmd_discover_neighbors(self, command: str) -> str:
+        """Discover zero-hop repeater neighbors."""
+        sub = command[len("discover.neighbors") :].strip()
+        if sub:
+            return "Err - discover.neighbors has no options"
+
+        if not self.discover_neighbors_callback:
+            logger.warning("discover.neighbors received but no callback configured")
+            return "Error: Discovery not configured"
+
+        try:
+            import asyncio
+            import inspect
+
+            async def run_discovery():
+                result = self.discover_neighbors_callback()
+                if inspect.isawaitable(result):
+                    await result
+
+            if self._event_loop and self._event_loop.is_running():
+                asyncio.run_coroutine_threadsafe(run_discovery(), self._event_loop)
+            else:
+                return "Error: Event loop not available"
+
+            logger.info("Neighbor discovery scheduled")
+            return "OK - Discover sent"
+        except Exception as e:
+            logger.error(f"Failed to schedule neighbor discovery: {e}", exc_info=True)
+            return f"Error: {e}"
 
     def _cmd_neighbors(self) -> str:
         """List neighbors."""

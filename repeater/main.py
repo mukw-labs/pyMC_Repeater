@@ -258,6 +258,7 @@ class RepeaterDaemon:
                     node_type=2,
                     log_fn=logger.info,
                     debug_log_fn=logger.debug,
+                    storage=self.repeater_handler.storage if self.repeater_handler else None,
                 )
                 logger.info("Discovery processing helper initialized")
             else:
@@ -337,6 +338,11 @@ class RepeaterDaemon:
                     else None
                 ),  # For room server database
                 send_advert_callback=self.send_advert,  # For CLI advert command
+                discover_neighbors_callback=(
+                    self.discovery_helper.send_neighbor_discovery
+                    if self.discovery_helper
+                    else None
+                ),
             )
             self.text_helper._loop = asyncio.get_running_loop()
 

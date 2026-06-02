@@ -40,8 +40,8 @@ logger = logging.getLogger("HTTPServer")
 # ---------------------------------------------------------------------------
 # Repository constants
 # ---------------------------------------------------------------------------
-GITHUB_OWNER = "rightup"
-GITHUB_REPO = "pyMC_Repeater"
+GITHUB_OWNER = os.environ.get("PYMC_UPDATE_GITHUB_OWNER", "mukw-labs")
+GITHUB_REPO = os.environ.get("PYMC_UPDATE_GITHUB_REPO", "pyMC_Repeater")
 GITHUB_RAW_BASE = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}"
 GITHUB_API_BASE = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
 PACKAGE_NAME = "pymc_repeater"
